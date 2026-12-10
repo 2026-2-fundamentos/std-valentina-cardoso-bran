@@ -57,5 +57,61 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame]:
         EV,819223,...,1,1
         ...
     """
+import os
 
-    raise NotImplementedError
+import pandas as pd
+
+
+def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Construye el ranking de demoras ajustado por horario."""
+    
+    df = pd.read_csv(
+        "data/flights_by_carrier_day_hour.csv.gz",
+        sep=None, engine="python", encoding="utf-8-sig",
+    )
+    columnas = ["operated_flights", "delayed_departure_15_flights"]
+
+    horas = df.groupby("scheduled_departure_hour")[columnas].sum().reset_index()
+    horas["delay_rate"] = (
+        horas["delayed_departure_15_flights"] / horas["operated_flights"]
+    )
+
+    
+    tasas = horas.set_index("scheduled_departure_hour")["delay_rate"]
+    df["expected_delayed_flights"] = (
+        df["operated_flights"] * df["scheduled_departure_hour"].map(tasas)
+    )
+    aerolineas = (
+        df.groupby("reporting_airline")[columnas + ["expected_delayed_flights"]]
+        .sum()
+        .reset_index()
+    )
+    aerolineas = aerolineas[aerolineas["operated_flights"] >= 100000].copy()
+
+    
+    aerolineas["delay_rate"] = (
+        aerolineas["delayed_departure_15_flights"] / aerolineas["operated_flights"]
+    )
+    aerolineas["observed_to_expected_ratio"] = (
+        aerolineas["delayed_departure_15_flights"]
+        / aerolineas["expected_delayed_flights"]
+    )
+    aerolineas["crude_rank"] = (
+        aerolineas["delay_rate"].rank(ascending=False, method="min").astype(int)
+    )
+    aerolineas["adjusted_rank"] = (
+        aerolineas["observed_to_expected_ratio"]
+        .rank(ascending=False, method="min")
+        .astype(int)
+    )
+    aerolineas = aerolineas[[
+        "reporting_airline", "operated_flights", "delayed_departure_15_flights",
+        "delay_rate", "expected_delayed_flights", "observed_to_expected_ratio",
+        "crude_rank", "adjusted_rank",
+    ]].sort_values("adjusted_rank")
+
+    os.makedirs("submission", exist_ok=True)
+    horas.to_csv("submission/hourly_delay_rates.csv", index=False)
+    aerolineas.to_csv("submission/carrier_adjusted_delays.csv", index=False)
+
+    return horas, aerolineas
