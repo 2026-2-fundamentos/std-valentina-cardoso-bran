@@ -1,12 +1,8 @@
+from src.datos import leer_datos
+
+
 def pregunta_03():
-    """
-    Sume los valores de la segunda columna (`value`) para cada letra de la
-    primera columna (`letter`). Retorne una lista de tuplas `(letra, suma)`
-    ordenada alfabéticamente por la letra.
-
-    Ejemplo del formato de la respuesta:
-
-        [("A", 53), ("B", 36), ("C", 27), ...]
-    """
-
-    raise NotImplementedError
+    sumas = {}
+    for r in leer_datos():
+        sumas[r["letter"]] = sumas.get(r["letter"], 0) + r["value"]
+    return sorted(sumas.items())
