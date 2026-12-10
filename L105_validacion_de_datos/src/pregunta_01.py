@@ -47,5 +47,62 @@ def main():
           "country_values": [" Colombia ", "CO", ...]
         }
     """
+import json
+import os
 
-    raise NotImplementedError
+import pandas as pd
+
+
+def main():
+    """Genera el reporte de calidad de data/ventas.csv.gz."""
+    df = pd.read_csv(
+        "data/ventas.csv.gz",
+        dtype=str,
+        keep_default_na=False,
+        encoding="utf-8-sig",
+    )
+
+    # Normaliza solo los encabezados
+    df.columns = [
+        "_".join(c.replace("\ufeff", "").strip().lower().split())
+        for c in df.columns
+    ]
+
+    requeridas = [
+        "supplier_id", "supplier", "country", "city", "purchase_date",
+        "amount", "discount", "weight", "units", "unit_price", "contact_email",
+    ]
+
+    # Marca las celdas faltantes: vacías o N/A
+    faltantes = df.apply(lambda col: col.str.strip().isin(["", "N/A"]))
+
+    # Correos presentes que no tienen la forma usuario@dominio.extension
+    correo_valido = df["contact_email"].str.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+    correo_invalido = ~correo_valido & ~faltantes["contact_email"]
+
+    # Unidades numéricas que no son enteros positivos
+    unidades = pd.to_numeric(df["units"], errors="coerce")
+    unidad_invalida = unidades.notna() & ((unidades <= 0) | (unidades % 1 != 0))
+
+    reporte = {
+        "row_count": len(df),
+        "column_count": len(df.columns),
+        "missing_required_columns": sorted(set(requeridas) - set(df.columns)),
+        "unexpected_columns": sorted(set(df.columns) - set(requeridas)),
+        "duplicate_row_count": int(df.duplicated().sum()),
+        "duplicate_supplier_id_row_count": int(
+            df["supplier_id"].duplicated(keep=False).sum()
+        ),
+        "missing_value_count_by_column": {
+            col: int(faltantes[col].sum()) for col in df.columns
+        },
+        "invalid_email_count": int(correo_invalido.sum()),
+        "invalid_unit_count": int(unidad_invalida.sum()),
+        "country_values": sorted(df["country"].unique().tolist()),
+    }
+
+    os.makedirs("submission", exist_ok=True)
+    with open("submission/data_quality_report.json", "w", encoding="utf-8") as archivo:
+        json.dump(reporte, archivo, indent=2, ensure_ascii=False)
+
+    return reporte
