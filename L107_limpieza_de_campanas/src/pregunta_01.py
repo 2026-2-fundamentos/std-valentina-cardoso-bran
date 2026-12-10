@@ -43,4 +43,59 @@ def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         ...
     """
 
-    raise NotImplementedError
+import glob
+import os
+
+import pandas as pd
+
+
+def clean_campaign_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Separa los datos de la campaña en tres tablas limpias."""
+    
+    rutas = sorted(glob.glob("data/bank-marketing-campaing-*.csv.gz"))
+    df = pd.concat([pd.read_csv(r) for r in rutas], ignore_index=True)
+
+    # Tabla de clientes
+    client = df[[
+        "client_id", "age", "job", "marital", "education",
+        "credit_default", "mortgage",
+    ]].copy()
+    client["job"] = (
+        client["job"]
+        .str.replace(".", "", regex=False)
+        .str.replace("-", "_", regex=False)
+    )
+    client["education"] = (
+        client["education"]
+        .str.replace(".", "_", regex=False)
+        .replace("unknown", pd.NA)
+    )
+    client["credit_default"] = (client["credit_default"] == "yes").astype(int)
+    client["mortgage"] = (client["mortgage"] == "yes").astype(int)
+
+    # Tabla de la campaña
+    campaign = df[[
+        "client_id", "number_contacts", "contact_duration",
+        "previous_campaign_contacts", "previous_outcome", "campaign_outcome",
+    ]].copy()
+    campaign["previous_outcome"] = (
+        campaign["previous_outcome"] == "success"
+    ).astype(int)
+    campaign["campaign_outcome"] = (
+        campaign["campaign_outcome"] == "yes"
+    ).astype(int)
+
+    fecha = "2022-" + df["month"].astype(str) + "-" + df["day"].astype(str)
+    campaign["last_contact_date"] = pd.to_datetime(
+        fecha, format="%Y-%b-%d"
+    ).dt.strftime("%Y-%m-%d")
+
+    # Tabla de economía
+    economics = df[["client_id", "cons_price_idx", "euribor_three_months"]].copy()
+
+    os.makedirs("submission", exist_ok=True)
+    client.to_csv("submission/client.csv", index=False)
+    campaign.to_csv("submission/campaign.csv", index=False)
+    economics.to_csv("submission/economics.csv", index=False)
+
+    return client, campaign, economics
