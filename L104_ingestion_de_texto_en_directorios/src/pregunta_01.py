@@ -26,4 +26,32 @@ def pregunta_01():
         ...
     """
 
-    raise NotImplementedError
+import os
+
+import pandas as pd
+
+
+def pregunta_01():
+    """Construye los datasets de train y test a partir de los archivos .txt."""
+    os.makedirs("submission", exist_ok=True)
+
+    for division in ["train", "test"]:
+        filas = []
+
+        # Recorre las carpetas de sentimiento en orden alfabético
+        for sentimiento in ["negative", "neutral", "positive"]:
+            carpeta = os.path.join("data", division, sentimiento)
+
+            # Recorre los archivos en orden alfabético
+            for nombre in sorted(os.listdir(carpeta)):
+                if not nombre.endswith(".txt"):
+                    continue
+
+                ruta = os.path.join(carpeta, nombre)
+                with open(ruta, encoding="utf-8") as archivo:
+                    frase = archivo.read().strip()
+
+                filas.append({"phrase": frase, "target": sentimiento})
+
+        tabla = pd.DataFrame(filas, columns=["phrase", "target"])
+        tabla.to_csv(f"submission/{division}_dataset.csv", index=False)
