@@ -60,5 +60,64 @@ def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         letter,28138,...
         ...
     """
+import os
 
-    raise NotImplementedError
+import numpy as np
+import pandas as pd
+
+
+def pregunta_01() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Mide si la entidad responde las PQRS en 15 días hábiles."""
+    partes = []
+    for canal in ["letter", "web"]:
+        parte = pd.read_csv(
+            f"data/historical_requests_{canal}.csv.gz",
+            sep=None, engine="python", encoding="utf-8-sig",
+        ).drop_duplicates()
+        parte["channel"] = canal
+        partes.append(parte)
+    df = pd.concat(partes, ignore_index=True)
+
+    df["in_date"] = pd.to_datetime(df["in_date"])
+    df["out_date"] = pd.to_datetime(df["out_date"])
+    df["answered"] = df["out_date"].notna()
+    df["pending"] = df["out_date"].isna()
+
+    
+    df["calendar_days"] = (df["out_date"] - df["in_date"]).dt.days
+    r = df["answered"]
+    un_dia = np.timedelta64(1, "D")
+    entrada = df.loc[r, "in_date"].values.astype("datetime64[D]")
+    salida = df.loc[r, "out_date"].values.astype("datetime64[D]")
+    df.loc[r, "business_days"] = np.busday_count(entrada + un_dia, salida + un_dia)
+
+    df["on_time"] = df["business_days"] <= 15
+    df["year"] = df["in_date"].dt.year
+    df["weekday"] = df["in_date"].dt.dayofweek  # 0 = lunes
+
+    canales = df.groupby("channel").agg(
+        requests=("channel", "size"),
+        answered=("answered", "sum"),
+        pending=("pending", "sum"),
+        median_business_days=("business_days", "median"),
+        on_time_rate=("on_time", "mean"),
+    ).reset_index()
+
+    anual = df.groupby(["year", "channel"]).agg(
+        requests=("channel", "size"),
+        pending=("pending", "sum"),
+        on_time_rate=("on_time", "mean"),
+    ).reset_index()
+
+    dias = df.groupby(["weekday", "day_name"]).agg(
+        requests=("channel", "size"),
+        median_calendar_days=("calendar_days", "median"),
+        median_business_days=("business_days", "median"),
+    ).reset_index().drop(columns="weekday")
+
+    os.makedirs("submission", exist_ok=True)
+    canales.to_csv("submission/channel_summary.csv", index=False)
+    anual.to_csv("submission/yearly_summary.csv", index=False)
+    dias.to_csv("submission/entry_day_summary.csv", index=False)
+
+    return canales, anual, dias
