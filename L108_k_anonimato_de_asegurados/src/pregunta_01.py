@@ -80,4 +80,86 @@ def pregunta_01():
         }
     """
 
-    raise NotImplementedError
+import json
+import os
+
+import pandas as pd
+
+
+def pregunta_01():
+    """Mide el riesgo de reidentificación y publica los datos protegidos."""
+    df = pd.read_csv("data/insurance.csv.gz")
+
+    
+    originales = ["age", "sex", "bmi", "children", "region"]
+    tamanos = df.groupby(originales)["smoker"].transform("size")
+
+    df["age_group"] = pd.cut(
+        df["age"], bins=[18, 30, 40, 50, 65], right=False,
+        labels=["18-29", "30-39", "40-49", "50-64"],
+    ).astype(str)
+    df["bmi_group"] = pd.cut(
+        df["bmi"], bins=[0, 18.5, 25, 30, float("inf")], right=False,
+        labels=["bajo peso", "normal", "sobrepeso", "obesidad"],
+    ).astype(str)
+    df["children_group"] = pd.cut(
+        df["children"], bins=[0, 1, 3, float("inf")], right=False,
+        labels=["0", "1-2", "3+"],
+    ).astype(str)
+
+    esquemas = {
+        "with_children": [
+            "age_group", "sex", "bmi_group", "children_group", "region",
+        ],
+        "without_children": ["age_group", "sex", "bmi_group", "region"],
+    }
+
+    resultados = {}
+    publicados = {}
+    for nombre, columnas in esquemas.items():
+        grupos = df.groupby(columnas)["smoker"]
+        tamano_clases = grupos.size()
+
+       
+        publicado = df[grupos.transform("size") >= 5]
+
+        clases = publicado.groupby(columnas)["smoker"].agg(["size", "nunique"])
+        sin_diversidad = clases[clases["nunique"] == 1]
+
+        resultados[nombre] = {
+            "quasi_identifiers": columnas,
+            "equivalence_classes": int(len(tamano_clases)),
+            "k_before_suppression": int(tamano_clases.min()),
+            "suppressed_records": int(len(df) - len(publicado)),
+            "published_records": int(len(publicado)),
+            "published_classes": int(len(clases)),
+            "classes_without_smoker_diversity": int(len(sin_diversidad)),
+            "records_without_smoker_diversity": int(sin_diversidad["size"].sum()),
+        }
+        publicados[nombre] = publicado
+
+   
+    elegido = min(resultados, key=lambda n: resultados[n]["suppressed_records"])
+    publicado = publicados[elegido]
+
+    reporte = {
+        "original_k": int(tamanos.min()),
+        "original_unique_records": int((tamanos == 1).sum()),
+        "schemes": resultados,
+        "selected_scheme": elegido,
+        "mean_charges_original": float(df["charges"].mean()),
+        "mean_charges_published": float(publicado["charges"].mean()),
+        "smoker_rate_original": float((df["smoker"] == "yes").mean()),
+        "smoker_rate_published": float((publicado["smoker"] == "yes").mean()),
+    }
+
+    os.makedirs("submission", exist_ok=True)
+    with open("submission/privacy_report.json", "w", encoding="utf-8") as archivo:
+        json.dump(reporte, archivo, indent=2)
+
+    columnas_finales = esquemas[elegido] + ["smoker", "charges"]
+    publicado[columnas_finales].to_csv(
+        "submission/insurance_published.csv", index=False
+    )
+
+    return reporte
